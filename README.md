@@ -5,15 +5,29 @@
 **Yian Wang** · Independent Research · Technical Report, December 2026
 
 📄 **Paper:** [PDF (18 pp.)](paper/twinkle_think_arxiv.pdf) · [LaTeX Source](paper/twinkle_think_arxiv.tex) · [Figure Generator](paper/make_figs.py)
-🤗 **Weights & Paper Repo:** [Shokou1/Qwen3.5-4B-Twinkle-Think](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) (RFT PEFT LoRA + 2.72M Lookahead Indexer + Controllers)
+🤗 **Twinkle-Think / Twinkle-Stop Weights:** [Full Merged 4B BF16](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) · [PEFT LoRA + Lookahead Indexer](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think)
 🤗 **Stage 1 Companion:** [Stage 1 PEFT & Dual-Clock](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) · [Stage 1 Merged 4B](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1-Merged) · [Interactive Explorer Space](https://huggingface.co/spaces/Shokou1/Twinkle-4B-Stage1-Explorer)
 📦 **Collection:** [Twinkle-4B: Qwen3.5-4B Hybrid Recurrence & Pareto Study](https://huggingface.co/collections/Shokou1/twinkle-4b-qwen35-4b-hybrid-recurrence-and-pareto-study-6b160d40f60c9646a513e939)
 
 [![Paper PDF](https://img.shields.io/badge/paper-PDF%20(18p)-1f4e8c.svg)](paper/twinkle_think_arxiv.pdf)
-[![Hugging Face Model](https://img.shields.io/badge/Hugging%20Face-Twinkle--Think-yellow.svg)](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think)
+[![Merged 4B](https://img.shields.io/badge/Hugging%20Face-Twinkle--Think--Merged%204B-brightgreen.svg)](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged)
+[![PEFT & Indexer](https://img.shields.io/badge/Hugging%20Face-Twinkle--Think%20PEFT-yellow.svg)](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think)
 [![Collection](https://img.shields.io/badge/Hugging%20Face-Collection-orange.svg)](https://huggingface.co/collections/Shokou1/twinkle-4b-qwen35-4b-hybrid-recurrence-and-pareto-study-6b160d40f60c9646a513e939)
 [![Explorer Space](https://img.shields.io/badge/Hugging%20Face-Space-blue.svg)](https://huggingface.co/spaces/Shokou1/Twinkle-4B-Stage1-Explorer)
 [![License](https://img.shields.io/badge/license-Apache%202.0%20%2F%20CC--BY--4.0-green.svg)](LICENSE)
+
+---
+
+### `Twinkle-4B` Family & Repository Map / 分仓库与命名对照表
+
+| Family Name | Internal Arm | Separate Repository | What's Inside / Key Blind Performance |
+|---|---|---|---|
+| **`Twinkle-Fast`** | Stage 1 `A_LongMix` | [PEFT](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) · [Merged 4B](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1-Merged) | Non-thinking 1-pass LoRA (**8/8** blind 8K/16K strict retrieval, `3.07s`, `1.000×`) |
+| **`Twinkle-Pulse`** | Stage 1 `T2_Fast_Coda128` | [`Qwen3.5-4B-Twinkle-Stage1`](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) (`dual_clock_t2_fast_coda128/`) | Dual-clock slow-wave weights + wrapper (`1.034×` quiet-clock decode, `0` extra KV) |
+| **`Twinkle-Land`** | Stage 2 `LandOnly` (0-train) | **This Repo** (`controllers/twinkle_shift.py`) | **0 extra weights** on untouched `Qwen/Qwen3.5-4B` (**2.01×** blind, `100/128`, loops `84→8`) |
+| **`Twinkle-Think`** | S2.2 `RFT_Think_Raw` | [PEFT](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) · [**Merged 4B**](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) | 77-trace RFT thinking model (**`105/128 @ 46.4s`**, `1.37×` blind) |
+| **`Twinkle-Stop`** | S4.1 `Replay-Stop (RFT)` | [**Merged 4B**](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) + `controllers/replay_detector.py` | Same `Twinkle-Think` weights + calibrated 2-block replay gate (**`104/128 @ 29.9s`, `2.13×`** blind, **`0/64`** math false stops) |
+| **`Twinkle-Look`** | S4.2 + S4.3 Indexer | [`Qwen3.5-4B-Twinkle-Think`](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) (`lookahead_indexer/`) | 2.72M 3-layer Lookahead Indexer (`28.6%→38.7%` 1L, `84.4%` 8L) + `+0.64%` async `side_stream` |
 
 ---
 
