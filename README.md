@@ -18,16 +18,16 @@
 
 ---
 
-### `Twinkle-4B` Family & Repository Map / 分仓库与命名对照表
+### Paper-Aligned Repository Map / 与论文完全对齐的分仓库对照
 
-| Family Name | Internal Arm | Separate Repository | What's Inside / Key Blind Performance |
+| Paper Name | Stage / Role | Separate Repository | Weights & Verified Blind Performance (`final_blind/`, 136 items) |
 |---|---|---|---|
-| **`Twinkle-Fast`** | Stage 1 `A_LongMix` | [PEFT](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) · [Merged 4B](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1-Merged) | Non-thinking 1-pass LoRA (**8/8** blind 8K/16K strict retrieval, `3.07s`, `1.000×`) |
-| **`Twinkle-Pulse`** | Stage 1 `T2_Fast_Coda128` | [`Qwen3.5-4B-Twinkle-Stage1`](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) (`dual_clock_t2_fast_coda128/`) | Dual-clock slow-wave weights + wrapper (`1.034×` quiet-clock decode, `0` extra KV) |
-| **`Twinkle-Land`** | Stage 2 `LandOnly` (0-train) | **This Repo** (`controllers/twinkle_shift.py`) | **0 extra weights** on untouched `Qwen/Qwen3.5-4B` (**2.01×** blind, `100/128`, loops `84→8`) |
-| **`Twinkle-Think`** | S2.2 `RFT_Think_Raw` | [PEFT](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) · [**Merged 4B**](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) | 77-trace RFT thinking model (**`105/128 @ 46.4s`**, `1.37×` blind) |
-| **`Twinkle-Stop`** | S4.1 `Replay-Stop (RFT)` | [**Merged 4B**](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) + `controllers/replay_detector.py` | Same `Twinkle-Think` weights + calibrated 2-block replay gate (**`104/128 @ 29.9s`, `2.13×`** blind, **`0/64`** math false stops) |
-| **`Twinkle-Look`** | S4.2 + S4.3 Indexer | [`Qwen3.5-4B-Twinkle-Think`](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) (`lookahead_indexer/`) | 2.72M 3-layer Lookahead Indexer (`28.6%→38.7%` 1L, `84.4%` 8L) + `+0.64%` async `side_stream` |
+| **`A_LongMix`** (`Twinkle-Stage1`) | Stage 1 single-pass LoRA | [PEFT](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) · [Merged 4B](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1-Merged) | Non-thinking `1.000×`: **8/8** blind 8K/16K strict retrieval, `3.07s`, `84/128` |
+| **`Twinkle-Chunk`** (`T2_Fast_Coda128`) | Stage 1 dual-clock slow wave | [`Qwen3.5-4B-Twinkle-Stage1`](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Stage1) (`dual_clock_t2_fast_coda128/`) | `K=16` Spark + Coda weights (`1.034×` quiet-clock decode, `0` extra KV) |
+| **`Twinkle-Think`** (`LandOnly`, 0-train) | Stage 2 zero-train controller | **This Repo** (`controllers/twinkle_shift.py`) | **0 extra weights** on untouched `Qwen/Qwen3.5-4B`: **`2.01×`** blind (`100/128 @ 31.6s`, loops `84→8`) |
+| **`RFT_Think_Raw`** (`Twinkle-Think-RFT`) | Stage 2.2 short-trace RFT | [PEFT](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) · [**Merged 4B**](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) | 77-trace LoRA (`1.000×` merged): **`105/128 @ 46.4s`** (`1.37×` blind) |
+| **`S4.1 Replay-Stop`** (`Twinkle-Shut` on RFT) | Stage 4.1 calibrated replay gate | [**Merged 4B**](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think-Merged) + `controllers/replay_detector.py` | Same `RFT_Think` weights + frozen `q_dev=0.7469` gate: **`104/128 @ 29.9s` (`2.13×`)** blind, **`0/64`** math false stops |
+| **`Lookahead Indexer`** (`S4.2` + `S4.3`) | Stage 4 `Twinkle-Shut` indexer | [`Qwen3.5-4B-Twinkle-Think`](https://huggingface.co/Shokou1/Qwen3.5-4B-Twinkle-Think) (`lookahead_indexer/`) | 2.72M 3-layer Lookahead Indexer (`28.6%→38.7%` 1L, `84.4%` 8L) + `+0.64%` async `side_stream` |
 
 ---
 
