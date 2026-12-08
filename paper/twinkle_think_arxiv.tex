@@ -1,0 +1,576 @@
+% Twinkle-Think Complete Camera-Ready Manuscript (Stages 1-4 + One-Shot Final Blind Audit)
+% Compile with: pdflatex -interaction=nonstopmode twinkle_think_arxiv.tex (two passes)
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{./}}
+\usepackage{xcolor}
+\usepackage[margin=0.9in]{geometry}
+\emergencystretch=3em
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.80}
+\setlength{\abovecaptionskip}{6pt}
+\setlength{\belowcaptionskip}{5pt}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=teal!60!black,urlcolor=blue!55!black]{hyperref}
+\usepackage{url}
+
+\title{\textbf{Where Does Inference Compute Actually Pay Off?}\\
+\large Zero-Layer-Loop Thinking Control, Counterfactual Early-Stopping Boundaries,\\
+and Post-Hoc Looping Limits on a Frozen 4B Hybrid Linear-Attention Base}
+
+\author{Yian Wang\\
+\small Independent Research\\
+\small \texttt{Complete Edition (Stages 1--4 + Pre-Registered Final Blind Audit)}}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+When deploying a pretrained 4B hybrid linear-attention model (\texttt{Qwen3.5-4B}, 32 layers in a 3:1 Gated DeltaNet + grouped-query attention layout) for on-device reasoning, where does extra test-time compute actually improve the quality--latency Pareto frontier? We present a controlled, four-stage empirical map—plus a pre-registered, one-shot blind validation on 136 strictly unseen items—on a single consumer GPU (RTX 5090 Laptop, 24\,GB BF16).
+First, \emph{small-sample post-hoc depth reuse does not sit on the Pareto frontier}: dense 2$\times$ middle-layer looping (\texttt{SLH}) adds 54--63\% decode latency while degrading accuracy under unlocked gates (73/128), and a chunk-level dual-clock slow wave (\texttt{Twinkle-Chunk})—even after lossless engineering compresses overhead to 1.034$\times$ (quiet clock) / 1.148$\times$ (boost) with 0 extra KV—is dominated in both accuracy and latency by well-mixed full-layer single-pass LoRA (\texttt{A\_LongMix}: 87/128 math+code, 7/8 strict 8K/16K retrieval, 32/32 on 4K/8K stress at 1.000$\times$).
+Second, we identify the dominant wall-clock bottleneck in thinking mode: under a 2048-token thinking cap (\texttt{Base\_Think (2048)}), exactly 84/128 problems (65.6\%) enter 16-gram repetition loops and $\approx$35\% of thinking tokens are burned post-loop—a rate reproduced identically on both development (35.4\%) and unseen blind (35.0\%) splits. Our zero-training, zero-layer-loop controller (\textbf{Twinkle-Think}, 1.000$\times$/token, 0 extra KV) detects repetition and Layer-23 stagnation online and injects \texttt{\textbackslash n</think>\textbackslash n\textbackslash n} directly into the live hybrid cache, cutting wall-clock by \textbf{2.40$\times$} in-sample (100/128 at 25.94\,s vs.\ 103/128 at 62.13\,s; $p=0.453$) and \textbf{2.01$\times$} on unseen blind items (100/128 at 31.62\,s vs.\ 102/128 at 63.52\,s; loops 84$\to$8; $p=0.791$). Short-trace rejection fine-tuning (\texttt{RFT\_Think\_Raw}, 77 traces, 91.7\,s) strictly dominates \texttt{Base\_Think (2048)} on blind (105/128 at 46.37\,s, 1.37$\times$), and pairing it with our calibrated two-block replay gate (\textbf{S4.1 Replay-Stop}, frozen $q_{\text{dev}}=0.7469$) achieves \textbf{104/128 at 29.85\,s (2.13$\times$ faster)}—strictly dominating \texttt{Base\_Think (2048)} in \emph{both} blind accuracy ($+$2) and wall-clock under a strictly 1-turn, tool-free protocol (0/64 false stops on blind math, 2/64 on blind code).
+Third, Stage 4 (\textbf{Twinkle-Shut}) establishes three sharp negative and decoupling boundaries: (i) calibrated early stopping is net-negative on 16K/24K multi-step verification ($-$4 to $-$8 of 24 items, whereas unconstrained thinking reaches 16--18/24 vs.\ \texttt{A\_LongMix}'s 12/24); (ii) zero-training block-sparse retrieval probes suffer a ``neon-sign'' format-contrast illusion (100\% on prose vs.\ 28.6\% / median rank \#338 on 24.7K homogeneous 920-line agent logs, falsifying zero-training \texttt{Shut-Recent} at $+$2.6\%); and (iii) async CUDA side-stream monitoring adds only $+$0.64\% latency at 16K with 0 false triggers, while a 2.72M 3-layer \texttt{Lookahead Indexer} generalizes zero-shot from 8K to 24.7K logs (28.6\%$\to$38.7\% 1L, 84.4\% 8L-union, rank \#368$\to$\#226) yet falls short of natively pretrained indexers ($\ge$85\% 1L). Finally, our blind audit honestly reveals that \texttt{A\_LongMix}'s true out-of-sample win over \texttt{Base\_NoThink} is strict unseen 8K/16K retrieval (\textbf{8/8} vs.\ 0/8) and 1.80$\times$ conciseness (3.07\,s vs.\ 5.53\,s) rather than short math/code accuracy (84 vs.\ 84).
+\end{abstract}
+
+\noindent\textbf{Keywords:} hybrid linear attention, Gated DeltaNet, test-time compute, thinking-mode control, counterfactual cache audit, block-sparse indexing, negative results, on-device inference
+
+% =============================================================================
+\section{Introduction: Spend Compute Where the Bottleneck Lives}
+% =============================================================================
+
+Modern small language models deployed on consumer hardware face a concrete engineering trade-off: given a frozen, already-deep pretrained model and a strict wall-clock and VRAM budget, \emph{where does extra test-time computation actually yield Pareto-optimal accuracy gains?} Two competing intuitions dominate recent work. The \emph{vertical} intuition adds hidden-layer compute per token—looping middle layers, routing tokens through extra passes, or running a slower auxiliary reasoning stream alongside the token stream~\cite{ut,mod,huginn,dory}. The \emph{horizontal} intuition leaves the per-token forward pass untouched and spends compute on explicit chain-of-thought (\texttt{<think>}) tokens, external verification, and decoding-time halting~\cite{s1}.
+
+Most papers validate a single intervention in isolation and omit the mechanisms that failed to beat simple baselines. This paper takes the opposite approach. Across four consecutive stages on one fixed base model—\texttt{Qwen3.5-4B}~\cite{qwen35}, a 32-layer hybrid architecture interleaving Gated DeltaNet (GDN)~\cite{gdn} linear-attention layers with grouped-query attention (GQA) in a 3:1 ratio—and one fixed consumer GPU (RTX 5090 Laptop, 24\,GB), we test both vertical depth reuse and horizontal thinking control under shared checkpoints, shared datasets, paired significance tests, and pre-written failure gates.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_wallclock_pareto.png}
+\caption{\textbf{End-to-end wall-clock Pareto frontier vs.\ untouched \texttt{Qwen3.5-4B} on the frozen 128-item math + code benchmark (RTX 5090 Laptop, BF16, greedy).} The solid dark line traces our \emph{1-turn tool-free Pareto frontier} (\texttt{A\_LongMix} $\to$ \texttt{Twinkle-Think} $\to$ \texttt{S4.1 Replay-Stop} $\to$ \texttt{RFT\_Think\_Raw}), strictly dominating the dashed untouched Base line across the entire latency spectrum. The dotted purple branch marks the distinct \emph{2-turn system protocol} (\texttt{S3.1} zero-leakage public-example WASI sandbox), tying the 103/128 ceiling at 28.0\,s (2.22$\times$ faster). The bottom-right linear inset (25--31\,s) resolves the sweet-spot cluster cleanly.}
+\label{fig:pareto}
+\end{figure}
+
+Our central thesis is straightforward: \textbf{on an already-deep 32-layer hybrid linear-attention base, the binding bottleneck for on-device reasoning is not insufficient depth per token, but uncontrolled \texttt{<think>} repetition and mismatched stopping priors across context lengths.} Figure~\ref{fig:pareto} summarizes the resulting empirical landscape across all four stages.
+
+\paragraph{Four Main Contributions.}
+\begin{enumerate}
+\item \textbf{A decisive boundary for post-hoc vertical depth reuse (Stage 1):} Under matched parameter budgets ($\approx$5.4M) and identical data, neither dense 2$\times$ middle-layer looping (\texttt{SLH}, 1.54--1.63$\times$ latency) nor a chunk-level dual-clock slow wave (\texttt{Twinkle-Chunk}, compressed to 1.034$\times$ quiet-clock decode and 0 extra KV) lies on the Pareto frontier once compared against well-mixed full-layer single-pass LoRA (\texttt{A\_LongMix}: 87/128 math+code, 7/8 strict 8K/16K retrieval, 32/32 on 4K/8K stress at 1.000$\times$). Nevertheless, Stage 1 isolates three durable engineering mechanisms: recent-64 complementary attention suppression ($+$33.5\% target-cue attention mass), two-stage decoupled Coda polishing (halving multi-seed variance), and the lossless \texttt{T2\_Fast} kernel.
+\item \textbf{Zero-layer-loop thinking control and short-trace RFT (Stages 2--3):} Under a 2048-token thinking budget, \texttt{Base\_Think (2048)} falls into 16-gram repetition loops on 84/128 problems, wasting 35.4\% of thinking tokens post-loop. Our zero-training \textbf{Twinkle-Think} controller executes \emph{zero} extra layers and allocates \emph{zero} extra KV bytes, cutting wall-clock latency by \textbf{2.40$\times$} (62.13\,s $\to$ 25.94\,s) and collapsing looping from 84/128 to 1/128 at 100/128 ($+$2/$-$5, $p=0.453$). Short-trace rejection fine-tuning (\texttt{RFT\_Think\_Raw}, 77 traces, 91.7\,s) strictly dominates \texttt{Base\_Think (2048)} (103/128 at 50.41\,s, 1.23$\times$), and a strictly zero-leakage two-turn public-example WASI sandbox (\texttt{S3.1}) ties 103/128 at 28.04--28.97\,s with 0 regressions.
+\item \textbf{Bit-exact counterfactual auditing reveals where early stopping fails (Stage 4, S4.1):} By cloning the live hybrid GDN+GQA \texttt{DynamicCache} bit-exactly (\texttt{rtol=0, atol=0}) at the first confirmed two-block contiguous replay, we measure the exact stop-vs.-continue counterfactual on every problem. On short code (\texttt{RFT\_MBPP\_64}), calibrated replay stopping saves 41.1\% wall-clock (53.3\,s $\to$ 31.4\,s) with only 2/64 false stops (38/64; combined 101/128 at 27.8\,s). On 16K/24K multi-step state tracking (\texttt{Probe B}), however, unconstrained thinking is remarkably strong (\texttt{RFT} 18/24, \texttt{Base} 16/24 vs.\ \texttt{A\_LongMix} 12/24), while early stopping loses 4--8 items because legitimate re-verification passes mimic text replay.
+\item \textbf{Exposing the ``neon-sign illusion'' in sparse indexing and decoupling side-stream gates (Stage 4, S4.0/S4.2/S4.3):} Zero-training MSA2-style block indexing achieves 100\% recall on prose needles solely via formatting contrast; on 24.7K homogeneous 920-line agent logs, single-layer Top-128 recall collapses to 28.6\% (median rank \#338) and pre-TopK \texttt{Shut-Recent} lifts recall by only $+$2.6\%, formally falsifying zero-training \texttt{Shut-Recent}. We therefore decouple monitoring into an async CUDA \texttt{side\_stream} \texttt{SideIndexerDetector} restricted strictly to \texttt{"rerank"} ($+$0.64\% latency at 16K, 0 false triggers) paired with a 2.72M 3-layer \texttt{Lookahead Indexer} that generalizes zero-shot from 8K to 24.7K logs (28.6\%$\to$38.7\% 1L, 84.4\% 8L-union, rank \#368$\to$\#226) while still illustrating the ceiling of frozen-base post-hoc indexing.
+\end{enumerate}
+
+\paragraph{Out-of-Sample Discipline.}
+Because the 128-item development benchmark (\texttt{eval\_frozen}) contains the 32-item Stage~2 controller selection slice, we locked a one-shot, pre-registered five-arm protocol (\path{specs/final-blind/PROTOCOL.md}) \emph{prior} to unsealing the 136-item \path{final_blind/} panel, and executed all five arms once with zero hyperparameter changes (Section~7). Both in-sample and blind outcomes—including negative and mixed findings—are reported verbatim.
+
+% =============================================================================
+\section{Related Work}
+% =============================================================================
+
+\paragraph{Vertical depth reuse and recurrent transformers.}
+Universal Transformers~\cite{ut}, Mixture-of-Depths~\cite{mod}, Huginn~\cite{huginn}, and mixed recurrent-depth architectures such as Dory1.0-4B~\cite{dory} increase effective depth by reusing layer weights across tokens or steps. Our earlier technical report on Sparse-Loop Hybrid (\texttt{SLH})~\cite{slh} explored dense 2$\times$ looping of middle layers on \texttt{Qwen3.5-4B} and frozen-weight 2$\times$/3$\times$ execution. Stage 1 of the present study extends that inquiry with unlocked gating and chunk-level dual-clock modulation (\texttt{Twinkle-Chunk}), demonstrating empirically why small-sample post-hoc depth reuse lags full-layer single-pass adaptation on an already-deep 32-layer base.
+
+\paragraph{Latent reasoning, thinking tokens, and decoding-time budget control.}
+Filler tokens~\cite{dot} and continuous latent reasoning~\cite{coconut} explore non-verbal compute, while budget forcing~\cite{s1} steers explicit \texttt{<think>} traces by injecting stop or continuation strings. Unlike frontend client plugins that truncate API text streams post-hoc or require re-prefilling, \textbf{Twinkle-Think} operates directly inside the live hybrid linear-attention runtime: it hooks Layer-23 hidden states for stagnation detection, performs zero-recompute live-cache soft landing over GDN recurrent states and GQA KV caches, and pairs with bit-exact live-cache counterfactual forking (\texttt{S4.1}) to audit halting priors quantitatively.
+
+\paragraph{Recency bias, hybrid linear attention, and block-sparse indexing.}
+Hybrid architectures combining linear-time state-space/delta-rule layers~\cite{gdn} with periodic full attention~\cite{qwen35} exhibit a natural division of labor: recurrent layers carry local inertia, while sparse global attention performs long-range lookup. Attention sinks~\cite{sinks} and local recency bias can crowd out distant cues. In Stage~1 we verify that suppressing recent-64 GQA attention scores boosts distant needle attention by $+$33.5\% (0.367$\to$0.490), yet in Stage~2 ablation this suppression fails to cure thinking loops. In Stage~4 we evaluate block-sparse indexing (16-token blocks, 4$\times$ compressed keys, exponential-free scoring inspired by MSA2) under adversarial homogeneous agent logs, exposing a major evaluation pitfall in prose-based retrieval probes.
+
+% =============================================================================
+\section{Unified Setup and Experimental Discipline}
+% =============================================================================
+
+\paragraph{Base model, thinking-mode terminology, and hardware.}
+Every experiment uses the identical pretrained checkpoint \texttt{Qwen/Qwen3.5-4B} (revision \texttt{851bf6e8\allowbreak 06efd8d0\allowbreak a36b00dd\allowbreak f55e13cc\allowbreak b7b8cd0a}, 32 layers, 3:1 GDN + GQA)~\cite{qwen35}, loaded in BF16 fully resident in VRAM on a single NVIDIA RTX 5090 Laptop GPU (24\,GB GDDR7, Blackwell \texttt{sm\_120}) with 32\,GB host RAM (zero CPU offload). To avoid ambiguity with later models offering explicit \texttt{reasoning\_effort} tiers, we emphasize that \texttt{Qwen3.5-4B} exposes only a binary thinking toggle (\texttt{enable\_thinking=True/False}); throughout this paper, \texttt{Base\_Think (2048)} denotes untouched \texttt{Qwen3.5-4B} in thinking mode under a fixed 2048-token \texttt{<think>} cap followed by a 256-token answer reserve and live-cache soft landing.
+
+\paragraph{Evaluation suites (strictly disjoint document sources).}
+\begin{itemize}
+\item \textbf{Frozen 136-item benchmark (\texttt{eval\_frozen.jsonl}):} 64 GSM8K math problems~\cite{gsm8k}, 64 MBPP code problems~\cite{mbpp} (scored in a WASI Python sandbox against hidden tests), and 8 multi-key retrieval documents (halves of four Gutenberg books: \texttt{austen-emma}, \texttt{melville-moby\_dick}, \texttt{edgeworth-parents}, \texttt{bible-kjv}, four at 8K and four at 16K tokens; six \texttt{[RECORD]} entries per document, querying three keys under both a \emph{strict} \texttt{KEY: CODE} metric and an \emph{ordered} diagnostic). Thinking comparisons use the 128 math + code items.
+\item \textbf{4K/8K stress set (32 items, Stage~1):} Built from four further held-out books: 16 early-rule override items (authoritative rule at 8--18\% depth, late decoy at 86--94\%) and 16 backward three-hop key-value items (68\%$\to$12\%$\to$38\% depth with a 92\% decoy), half at 4K and half at 8K tokens, evaluated at \texttt{budget=256}.
+\item \textbf{Probe B (24 items, 16K/24K, Stages~2--4):} Four more disjoint books: 12 multi-step state-ledger items (\texttt{[STATE INIT]} + \texttt{[COMMIT]} mutations) and 12 five-constraint items (\texttt{[SPEC RULE 1..5]}), half at 16K and half at 24K tokens (\texttt{think\_budget=1024, reserve\_ans=256} in thinking mode).
+\item \textbf{Hard Probe C (Stage~4, S4.0 \& S4.3):} Three retrieval stress regimes: (i) Probe B prose + structured tags; (ii) 8 \texttt{subtle\_prose} items (14K--19K, lowercase natural-language facts without tags); and (iii) 8 homogeneous 24.7K agent logs consisting of 920 identically formatted \texttt{[COMMIT]} lines across 40 registers (\texttt{REG\_00..39}).
+\item \textbf{Sealed blind panel (\texttt{final\_blind/}, 136 items):} 64 unseen GSM8K + 64 AST-deduplicated unseen MBPP + 8 unseen 8K/16K retrieval documents from four further books (\texttt{chesterton-ball}, \texttt{milton-paradise}, \texttt{whitman-leaves}, \texttt{austen-sense}). Sealed throughout Stages~1--4; evaluated once under our pre-registered five-arm protocol in Section~7.
+\end{itemize}
+
+\paragraph{Training corpora.}
+Stage~1 uses 512 short GSM8K/MBPP items; \texttt{LongMix} adds 64 synthetic 1.5K--2.0K concise-stopping long-context items from six completely disjoint Gutenberg books (576 items total, zero template or book overlap). Stage~2.2 \texttt{RFT\_Think} samples 96 zero-leakage training prompts (48 math + 48 code), executes WASI/math verification, and keeps 77 short, correct, loop-free trajectories (46 math + 31 code, mean 461.4 think tokens) to train a 3-epoch full-layer $r=8$ LoRA (57 updates, 91.7\,s, 9.58\,GiB peak, final loss 0.063), merged cleanly back to 1.000$\times$ speed. Stage~4.3 trains its 2.72M \texttt{Lookahead Indexer} on 32 disjoint 8K logs using non-overlapping entity namespaces (\texttt{NODE/SVC/KEY/POD}) and tests zero-shot on 24.7K \texttt{REG\_xx} logs.
+
+\paragraph{Decoding, loop metric, statistics, and timing discipline.}
+All evaluations use greedy decoding (caps: 224 math, 256 code, 64 retrieval in non-thinking mode; \texttt{bounded\_sdpa} query chunking for $>4096$ prefills). An item is marked \emph{looping} by an independent post-hoc evaluator whenever any 16-gram inside \texttt{<think>} occurs $\ge 3$ times; post-loop waste is the fraction of all thinking tokens generated after the first occurrence of that repeating 16-gram. Paired comparisons report exact two-sided McNemar $p$-values and 20{,}000-sample bootstrap 95\% confidence intervals. Architectural decode speeds always use same-process interleaved rounds on an idle GPU; wall-clock reports mean end-to-end seconds per problem (prefill + think + landing + answer). Each stage used pre-written pass/fail gates; negative gates were enforced without post-hoc relaxation.
+
+% =============================================================================
+\section{Method: From Dual-Clock Depth to Decoupled Inference-Time Gates}
+% =============================================================================
+
+Figure~\ref{fig:mech} illustrates the evolution of our architecture across Stages~1, 2, and 4—from adding chunk-level layer refinement, to removing all extra layers in favor of zero-loop thinking control, to strictly decoupling text-replay stopping from async side-stream attention monitoring.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.84\linewidth]{fig_mechanism.png}
+\caption{\textbf{Evolution of the three mechanisms across Stages~1--4.} \textbf{(a)} Stage~1 \texttt{Twinkle-Chunk} amortizes 2$\times$ core GQA+MLP refinement over $K=16$ tokens (\texttt{T2\_Fast}: 1.034$\times$ quiet-clock decode, 0 extra KV). \textbf{(b)} Stage~2 \texttt{Twinkle-Think} and Stage~4.1 \texttt{ReplayCoverageDetector} eliminate layer looping entirely (1.000$\times$/token, 0 extra KV), injecting \texttt{\textbackslash n</think>\textbackslash n\textbackslash n} into the live hybrid cache. \textbf{(c)} Stage~4.2/4.3 decouples async CUDA \texttt{side\_stream} block-overlap monitoring ($+$0.64\% at 16K) strictly to \texttt{"rerank"} so multi-step long-context verification is never prematurely killed.}
+\label{fig:mech}
+\end{figure}
+
+\subsection{Stage 1: Dense Looping (\texttt{SLH}) and Dual-Clock \texttt{Twinkle-Chunk}}
+
+In \texttt{SLH}~\cite{slh}, the middle 16 layers (0-based 8..23; 12 GDN + 4 GQA) execute twice per token with a zero-initialized mixing scalar $\gamma$, guaranteeing bit-exact Step-0 identity while incurring 1.54--1.63$\times$ decode latency and 12.75\,MiB of second-pass GDN recurrent state.
+
+\texttt{Twinkle-Chunk} replaces per-token looping with a \emph{dual-clock} schedule ($K=16$). Every token executes the base model once (prelude 0--7, core pass-1 8--23 writing GQA KV, gated steering, coda 24--31). Only at chunk boundaries $mK-1$ (and prompt end) does the wrapper pool an FP32 chunk-mean hidden state with the boundary state into a single 64-dim bottleneck Spark vector, refine it \texttt{spark\_loops}$=2$ times through the four core GQA+MLP blocks (skipping all 12 GDN layers, reusing pass-1 KV with 0 extra KV bytes, and optionally adding a $-2.0$ complementary attention bias to the recent 64 keys), and hold the resulting vector $z_m$ to steer all 16 tokens of the next chunk:
+\begin{equation}
+h \;\leftarrow\; h + \tanh(\gamma_{\text{twinkle}})\,\sigma\!\left(W_{\text{up}}\,\mathrm{SiLU}\!\left(W_{\text{down}}\,[\,\mathrm{norm}(h);\,z_m\,]\right)\right) z_m,
+\end{equation}
+with zero-initialized $W_{\text{down}}, W_{\text{up}}$ and $\gamma_{\text{twinkle}}=0$ preserving Step-0 identity and non-zero Step-0 gradients (5{,}499{,}010 trainable parameters vs.\ 5{,}406{,}720 for single-pass LoRA). Our lossless accelerated kernel \texttt{T2\_Fast} splits $W_{\text{down}}$ into a per-token \texttt{steer\_gate\_h} and a chunk-cached \texttt{steer\_gate\_z}, keeps the four core \texttt{RMSNorm} weights in FP32 to retain fused CUDA kernels (eliminating BF16 cached-decode glitches, \texttt{rel\_rms}$=0.0148$, 0 warnings), and skips causal mask construction in unpadded Batch=1 decoding—cutting decode overhead from 1.581$\times$ down to \textbf{1.034$\times$} (quiet clock band) / \textbf{1.148$\times$} (boost).
+
+\subsection{Stage 2: Zero-Layer-Loop Thinking Control (\texttt{Twinkle-Think})}
+
+\texttt{Twinkle-Think} removes extra layer execution completely (1.000$\times$ per-token speed, 0 extra KV). A forward hook on the final core GQA layer (layer~23, last token position) feeds an online three-layer detector during greedy \texttt{<think>} decoding (Algorithm in Figure~\ref{fig:algo}):
+\begin{enumerate}
+\item \emph{Surface repetition (per token, CPU, $O(\text{window})$, 0 GPU sync):} Fires \texttt{ngram16\_x2} if the trailing 16-gram repeats $\ge 2$ times within the last 512 thinking tokens, or \texttt{ngram8\_x4} if the trailing 8-gram repeats $\ge 4$ times within the last 128 tokens.
+\item \emph{Hidden-state stagnation (per 16-token chunk, GPU):} Accumulates an FP32 chunk mean $m_c$ at layer~23, computes $s_c = \max_{j \in [c-4, c-1]} \cos(\hat{m}_c, \hat{m}_j)$, and fires after two consecutive chunks exceed $\tau_{\cos}=0.985$.
+\item \emph{Routing and live-cache soft landing:} Guarded by \texttt{min\_think\_tokens}$=160$, mode \texttt{land\_only} immediately halts thinking and feeds the four-token sequence \texttt{\textbackslash n</think>\textbackslash n\textbackslash n} through the active GDN+GQA cache (zero re-prefill), then decodes up to \texttt{reserve\_ans}$=256$ answer tokens. Optional \texttt{Twinkle-Shift} (\texttt{shift\_only} / \texttt{shift\_then\_land}) applies a 32-step $-2.0$ bias on recent-64 thinking keys in core GQA layers; it is ablated in Section~5.2 and excluded from the final configuration.
+\end{enumerate}
+
+\begin{figure}[!t]
+\centering
+\hrule\vspace{4pt}
+\begin{minipage}{0.96\linewidth}\footnotesize
+\begin{verbatim}
+prefill(prompt) -> live hybrid GDN+GQA cache; register hook on layer 23 (last pos)
+for n = 1 .. think_budget (2048 short / 1024 long):
+    t = argmax(logits)                              # greedy, 1.000x per token
+    if t in stop_ids or t == </think>:  break
+    append t;  chunk_sum += hook_h;  count += 1
+    if count == 16:
+        m = l2_norm(chunk_sum / 16);  s = max_cos(m, last <= 4 chunk means)
+        stagnant = (stagnant + 1) if s > 0.985 else 0;  chunk_sum = 0; count = 0
+    if n >= 160 and (ngram16_x2(last 512) or ngram8_x4(last 128) or stagnant >= 2):
+        break -> live-cache soft landing
+    step live cache with token t
+soft_land: feed "\n</think>\n\n" into SAME live cache; decode <= 256 answer tokens
+\end{verbatim}
+\end{minipage}
+\vspace{4pt}\hrule
+\caption{\textbf{\texttt{Twinkle-Think} (\texttt{land\_only}) decode loop.} Adds one hook read per token, one cosine per 16 tokens, and CPU suffix scans; executes 0 extra layers and allocates 0 extra KV bytes.}
+\label{fig:algo}
+\end{figure}
+
+\subsection{Stage 3: Zero-Leakage Two-Turn Public-Example Sandbox (\texttt{S3.1})}
+
+To test whether the remaining code errors under fast early landing can be recovered cheaply without hidden-test leakage, \texttt{S3.1} runs each generated MBPP solution in our WASI Python sandbox against \emph{only} the single public \texttt{Example} assertion already present in the prompt (plus syntax/runtime checks). Hidden \texttt{row["tests"]} are strictly untouched. Only failing items trigger a second turn (\texttt{think\_budget=768}, discarding Turn-1's thinking draft and passing the public error traceback); final grading still uses all hidden tests.
+
+\subsection{Stage 4: Decoupled Halting, Side-Stream Monitoring, and Lookahead Indexing}
+
+Stage~4 addresses two deeper questions raised by Stages~2--3: \emph{when is early stopping causally helpful vs.\ harmful}, and \emph{can sparse block indexing rescue 24.7K homogeneous long-context logs}?
+
+\paragraph{S4.1 Calibrated Replay-Coverage Detector \& Bit-Exact Counterfactual Fork.}
+To eliminate prompt-quotation false positives on code assertions and calibrate thresholds without peeking at test items, \texttt{ReplayCoverageDetector} computes the 8-gram repetition coverage $R_c \in [0,1]$ over each 16-token chunk against the prior 512 thinking tokens (exempting the first quotation of any prompt 8-gram). An empirical-Bayes threshold blends a disjoint dev-set 95th percentile $q_{\text{dev}}$ (frozen in \texttt{calibration.json} before evaluation) with the online history of $m$ normal chunks:
+\begin{equation}
+\tau_c \;=\; \frac{32\,q_{\text{dev}} + m\,q_{0.95}(R_{\text{hist}})}{32 + m}.
+\end{equation}
+Upon the first crossing $R_c > \tau_c$, $\tau$ freezes and records the matched historical offset; landing triggers \emph{only} if the immediately following chunk also exceeds $\tau_{\text{frozen}}$ and aligns contiguously within $\pm 4$ tokens of the same historical segment (otherwise $\tau$ unfreezes). Crucially, on every evaluation item our harness clones the live hybrid \texttt{DynamicCache} (all 24 GDN conv/recurrent states + 8 GQA KV caches, verified bit-exact \texttt{rtol=0, atol=0} in \texttt{test\_replay\_detector.py}) at the first confirmed trigger and runs \emph{both} \texttt{Continue} (full budget) and \texttt{Stop} (immediate soft landing) from the exact same prefix.
+
+\paragraph{S4.2 Strictly Decoupled Async Side-Stream Gate (\texttt{SideIndexerDetector}).}
+During multi-step long-context reasoning, repeatedly attending to the same distant ledger block is healthy verification, not a loop. \texttt{SideIndexerDetector} runs on a separate CUDA \texttt{side\_stream} every 16 tokens, measuring Top-$k$ \texttt{Block Jaccard} and \texttt{Recent Occupancy} (explicitly masking the first 4 sink blocks and 4 local blocks), and is architecturally restricted to emitting \texttt{"rerank"} only—it can \emph{never} trigger \texttt{"land"}.
+
+\paragraph{S4.3 Three-Layer Lookahead Indexer (\texttt{LookaheadIndexer}).}
+Freezing all 4B base weights, we attach 8 lightweight L2-normalized 64-dim Q/K indexing heads with clamped learnable logit scale and salience-gated 4$\times$ block compression (total 2{,}723{,}880 parameters) reading hidden states three layers ahead of each GQA layer (\texttt{source\_layers}$=\{0,4,8,12,16,20,24,28\}$). We train for 3 epochs (96 steps, 164.9\,s, 12.04\,GiB peak, loss 7.00$\to$5.87 min / 6.23 ep-3 mean) on 32 disjoint 8K logs (\texttt{NODE/SVC/KEY/POD}) and evaluate zero-shot on 3$\times$ longer unseen 24.7K \texttt{REG\_xx} logs.
+
+% =============================================================================
+\section{Positive Results: Zero-Layer-Loop Control, RFT, and Sandbox}
+% =============================================================================
+
+\subsection{Full 128-Item Frozen Benchmark (\texorpdfstring{2$\times$2}{2x2} Matrix + S4.1 + S3.1)}
+
+Table~\ref{tab:main} reports the complete 128-item math + code results alongside wall-clock latency, loop rates, post-loop token waste, and natural \texttt{</think>} closure rates.
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{Main results on the frozen 128-item benchmark (64 GSM8K + 64 MBPP, RTX 5090 Laptop BF16, greedy).} Top block: strictly \emph{1-turn, tool-free} arms (fair apples-to-apples frontier). Bottom block: distinct \emph{2-turn system protocol} (\texttt{S3.1} zero-leakage public-example WASI sandbox). All thinking arms use \texttt{think\_budget=2048, reserve\_ans=256} and 1.000$\times$ per-token decode speed (0 extra KV).}
+\label{tab:main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Arm & Protocol & Math & Code & Total & Wall (s) & Speedup & Loops & Waste & Nat.\ \texttt{</t>} \\
+ & & /64 & /64 & /128 & /item & vs.\ Base & /128 & \% & /128 \\
+\midrule
+\texttt{Base\_NoThink} & 1-turn, 0-train & 48 & 32 & 80 & 4.98 & 12.5$\times$ & 0 & 0.0\% & --- \\
+\texttt{A\_LongMix} (Stage 1) & 1-turn, LoRA & 55 & 32 & 87 & \textbf{2.84} & \textbf{21.9$\times$} & 0 & 0.0\% & --- \\
+\midrule
+\texttt{Base\_Think (2048)} & 1-turn, 0-train & 63 & 40 & \textbf{103} & 62.13 & 1.00$\times$ & 84 & 35.4\% & 66 \\
+\textbf{\texttt{Twinkle-Think} (\texttt{LandOnly})} & 1-turn, 0-train & 62 & 38 & \textbf{100} & \textbf{25.94} & \textbf{2.40$\times$} & \textbf{1} & \textbf{0.0\%} & 13 \\
+\textbf{\texttt{RFT\_Think\_Raw}} (S2.2) & 1-turn, 77-tr.\ LoRA & \textbf{63} & \textbf{40} & \textbf{103} & 50.41 & 1.23$\times$ & 63 & 28.2\% & \textbf{97} \\
+\texttt{RFT\_Think\_Twinkle} (S2.2) & 1-turn, RFT+old ctrl & 63 & 35 & 98 & 24.49 & 2.54$\times$ & 4 & 0.4\% & 26 \\
+\textbf{\texttt{S4.1 Replay-Stop}} (RFT)\textsuperscript{$\dagger$} & 1-turn, calibrated & \textbf{63} & 38 & \textbf{101} & \textbf{27.76} & \textbf{2.24$\times$} & --- & --- & --- \\
+\midrule
+\texttt{Base\_TwinkleThink\_2Turn} & 2-turn, pub.\ WASI & 62 & \textbf{41} & \textbf{103} & 28.97 & 2.14$\times$ & --- & --- & --- \\
+\texttt{RFT\_Think\_2Turn} & 2-turn, pub.\ WASI & \textbf{63} & 40 & \textbf{103} & \textbf{28.04} & \textbf{2.22$\times$} & --- & --- & --- \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+{\scriptsize \textsuperscript{$\dagger$}Combines \texttt{RFT\_Think} Math (63/64 at 24.12\,s) with the exact S4.1 counterfactual \texttt{Stop} ledger on \texttt{RFT\_MBPP\_64} (38/64 at 31.39\,s).}
+\end{table}
+
+\paragraph{Key findings from Table~\ref{tab:main} and Figure~\ref{fig:anatomy}.}
+\begin{enumerate}
+\item \textbf{Zero-training \texttt{Twinkle-Think} delivers a 2.40$\times$ speedup by eliminating post-loop waste:} Mean thinking length drops from 1488.3 (median 1942) to 551.5 tokens (median 485; $-$62.9\%), post-loop waste falls from 35.37\% to 0.0\%, looping collapses from 84/128 to 1/128, and wall-clock shrinks from 62.13\,s to 25.94\,s ($-$58.2\%, peak 8.05\,GiB). Paired accuracy vs.\ \texttt{Base\_Think (2048)} is $+$2/$-$5 (exact McNemar $p=0.453$, 95\% bootstrap CI $[-8, +2]$). Auditing the 5 baseline-only errors reveals that 4/5 are MBPP code tasks where \texttt{ngram16\_x2} fired on repeated prompt assertions.
+\item \textbf{Short-trace \texttt{RFT\_Think\_Raw} strictly dominates \texttt{Base\_Think (2048)}:} Training a 3-epoch LoRA on just 77 verified short traces (91.7\,s) matches the exact 103/128 ceiling ($+$4/$-$4, $p=1.000$) while raising natural \texttt{</think>} closure from 66 to 97/128, halving median thinking length (1942$\to$943.5), and cutting wall-clock by 18.9\% (62.13\,s $\to$ 50.41\,s) at zero decoding overhead.
+\item \textbf{Double-truncation trap and its S4.1 fix:} Naively stacking the aggressive Stage~2 controller (\texttt{min\_think=160}) onto already-concise \texttt{RFT\_Think} caused double truncation on code (40$\to$35/64, total 98/128; hence S2.2 failed its pre-written joint gate of $\ge 103$ and $-40\%$ wall-clock). Replacing it with the calibrated S4.1 \texttt{ReplayCoverageDetector} (prompt-quote exemption + 2-block contiguous replay) recovers code to 38/64 (only 2/64 false stops) and yields a new 1-turn Pareto point at \textbf{101/128 and 27.76\,s (2.24$\times$)}.
+\end{enumerate}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.96\linewidth]{fig_think_anatomy.png}
+\caption{\textbf{Thinking token and post-loop waste anatomy.} \texttt{Base\_Think (2048)} spends 35.4\% of its thinking budget (red) after entering a 16-gram repetition loop. \texttt{Twinkle-Think [Land]} eliminates post-loop waste entirely (0.0\%), explaining its 2.40$\times$ wall-clock speedup without accelerating per-token decoding. In the 32-item ablation (middle block), \texttt{ShiftOnly} leaves 22/32 loops intact.}
+\label{fig:anatomy}
+\end{figure}
+
+\subsection{32-Item Controller Ablation: Landing—Not Attention Shift—Drives the Gain}
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{S2.1a three-way zero-training ablation on the 32-item stratified slice (16 GSM8K + 16 MBPP, \texttt{think\_budget=2048}).} Recent-64 attention suppression (\texttt{ShiftOnly}) fails to cure thinking loops; early soft landing (\texttt{LandOnly}) accounts for essentially the entire speedup.}
+\label{tab:ablation}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Arm (32-item slice) & Math & Code & Total & Mean Think & Wall (s) & Speedup & Loops & Waste \\
+\midrule
+\texttt{Base\_Think (2048)} & 16 & 9 & 25/32 & 1492.9 & 63.66 & 1.00$\times$ & 23 & 39.4\% \\
+\texttt{ShiftOnly} (recent-64 flash) & 16 & 10 & 26/32 & 1467.1 & 61.77 & 1.03$\times$ & 22 & 36.1\% \\
+\texttt{ShiftThenLand} & 16 & 10 & 26/32 & 764.0 & 34.34 & 1.85$\times$ & 7 & 2.4\% \\
+\textbf{\texttt{LandOnly} (reported)} & \textbf{16} & \textbf{10} & \textbf{26/32} & \textbf{469.3} & \textbf{22.90} & \textbf{2.78$\times$} & \textbf{0} & \textbf{0.0\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:ablation} settles an important mechanistic question. Although recent-64 GQA attention suppression boosted distant retrieval attention by $+$33.5\% in Stage~1, applying it as a 32-step in-place flash during thinking (\texttt{ShiftOnly}) leaves 22/32 loops and 36.1\% post-loop waste untouched (61.77\,s vs.\ 63.66\,s). Conversely, immediate live-cache soft landing (\texttt{LandOnly}) cuts loops from 23 to 0 and speeds up execution by 2.78$\times$. We also verified that switching a non-thinking LoRA adapter (\texttt{T2\_Fast}) directly to \texttt{enable\_thinking=True} is out-of-distribution: the first 13 items all exhausted 2048 tokens without naturally emitting \texttt{</think>}.
+
+\subsection{Stage 3.1: Zero-Leakage Two-Turn WASI Sandbox Self-Correction}
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{S3.1 two-turn WASI sandbox self-correction on 64 MBPP items (strictly zero hidden-test leakage: Turn-2 sees only the prompt's public \texttt{Example} assertion and syntax errors).}}
+\label{tab:s31}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+Arm & Turn-1 & Triggered & Fixed / Regr. & Final /64 & T1 Wall & 2-Turn Wall & Combined /128 \\
+\midrule
+\texttt{Base\_TwinkleThink\_2Turn} & 38/64 & 23 & \textbf{$+$3 / $-$0} & \textbf{41/64} & 24.75\,s & 30.80\,s & \textbf{103/128} (28.97\,s) \\
+\texttt{RFT\_Think\_2Turn} & 35/64 & 28 & \textbf{$+$5 / $-$0} & \textbf{40/64} & 24.86\,s & 31.96\,s & \textbf{103/128} (28.04\,s) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:s31} shows that adding one zero-leakage public-example check adds only 6.0--7.1\,s on average while yielding $+$3/$-$0 (\texttt{Base}: 41/64, surpassing \texttt{Base\_Think (2048)}'s 40/64) and $+$5/$-$0 (\texttt{RFT}: 40/64) with \textbf{zero regressions}. Combined with 64-item math, both arms tie the 103/128 ceiling at 28.04--28.97\,s (2.14--2.22$\times$ faster). Yet we enforce our pre-written S3.1 gate honestly: because 15--20 errors passed the single public example and failed only on hidden edge cases, neither arm triggered Turn-2 on them and S3.1 missed its ambitious $\ge 48/64$ gate.
+
+% =============================================================================
+\section{Design-Space Boundaries and Negative Results}
+% =============================================================================
+
+We view the negative results across Stages~1, 3, and 4 as equally valuable to the positive controller results: they define precisely \emph{where not to spend engineering or training budget}.
+
+\subsection{Stage 1 Boundary: Post-Hoc Depth Reuse vs.\ Single-Pass \texttt{A\_LongMix}}
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{Stage 1 design-space summary on \texttt{Qwen3.5-4B} (non-thinking, matched $\approx$5.4M params).} Multi-seed means ($\pm$sd) cover 3 seeds (384 item-runs); \texttt{LongMix} uses 576 zero-leakage items. Single-pass \texttt{A\_LongMix} dominates every looping and dual-clock variant on both quality and decode latency.}
+\label{tab:stage1}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Arm & Regime & Math+Code /128 & 8K/16K Ret & 4K/8K /32 & Decode Lat. & Extra KV \\
+\midrule
+\texttt{Base\_NoThink} & 0-shot base & 80 & 0/8 (8 ord) & 21/32 & 1.000$\times$ & 0\,B \\
+\texttt{C\_active} (SLH 2$\times$) & 3ep, unlocked $\gamma$ & 73 & 0/8 & --- & 1.581$\times$ & 12.75\,MiB \\
+\midrule
+\texttt{A\_3ep} (3 seeds) & 512 short SFT & $81.33 \pm 4.16$ & 0.67/8 & 30/32\textsuperscript{*} & 1.000$\times$ & 0\,B \\
+\texttt{T1\_Fast} (3 seeds) & Dual-Clock ($\alpha=0$) & $79.00 \pm 4.36$ & 1.33/8 & 20/32\textsuperscript{*} & 1.034--1.148$\times$ & 0\,B \\
+\texttt{T2\_Fast} (3 seeds) & Dual-Clock ($\alpha=2$) & $80.67 \pm 2.08$ & 3.67/8 & 24/32\textsuperscript{*} & 1.034--1.148$\times$ & 0\,B \\
+\texttt{A\_3ep\_Coda128} (3s) & +128 Coda steps & $82.67 \pm 3.21$ & --- & --- & 1.000$\times$ & 0\,B \\
+\texttt{T2\_Fast\_Coda128} (3s) & Frozen Spark+Coda & $84.33 \pm 1.53$ & 3/8\textsuperscript{*} & 27/32\textsuperscript{*} & 1.034--1.148$\times$ & 0\,B \\
+\midrule
+\texttt{T1\_LongMix} & 576 LongMix & 77 & 0/8 & 24/32 & 1.034--1.148$\times$ & 0\,B \\
+\texttt{T2\_LongMix} & 576 LongMix & 82 & 7/8 & 28/32 & 1.034--1.148$\times$ & 0\,B \\
+\textbf{\texttt{A\_LongMix}} & \textbf{576 LongMix} & \textbf{87} & \textbf{7/8} & \textbf{32/32} & \textbf{1.000$\times$} & \textbf{0\,B} \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+{\scriptsize \textsuperscript{*}Seed~0 values on 4K/8K stress (\texttt{budget=256}) and retrieval. Paired 3-seed \texttt{T2\_Fast} vs.\ \texttt{A\_3ep}: $+$38/$-$40 ($p=0.910$); \texttt{T2\_Fast\_Coda128} vs.\ \texttt{A\_3ep\_Coda128}: $p=0.649$.}
+\end{table}
+
+Table~\ref{tab:stage1} distills five controlled rounds of Stage~1 experiments. Three lessons stand out:
+\begin{itemize}
+\item \textbf{Single-seed false positives are deadly:} On Seed~0 alone, \texttt{T2} (83/128) appeared to beat both \texttt{A\_3ep} (80) and \texttt{T1} (74). Adding Seeds~1--2 (384 item-runs) erased the gap (\texttt{T2\_Fast} $80.67 \pm 2.08$ vs.\ \texttt{A\_3ep} $81.33 \pm 4.16$, $p=0.910$), immediately justifying our multi-seed gate discipline.
+\item \textbf{Joint fast+slow LoRA training suffers gradient starvation:} Training fast-stream 32-layer LoRAs alongside the slow Spark from Step~0 (\texttt{T2\_Coop}) crushed $\tanh(\gamma)$ back to $+0.0295$ after step~10. Freezing the slow wave first and polishing only the final 8 Coda layers (\texttt{T2\_Fast\_Coda128}) fixed gradient starvation and halved 3-seed variance ($84.33 \pm 1.53$ vs.\ $82.67 \pm 3.21$).
+\item \textbf{Data mixture beats post-hoc loop complexity:} Short-SFT slow waves suffered EOS stopping drift at 4K/8K (ending on only 22--24/32 items). Adding 64 zero-leakage long examples (\texttt{LongMix}) cured EOS drift (30/32) and lifted \texttt{T2\_LongMix} retrieval from 3/8 to 7/8 (vs.\ \texttt{T1\_LongMix} 0/8, confirming the real causal value of recent-64 suppression). Yet under the exact same \texttt{LongMix} data, plain single-pass \texttt{A\_LongMix} swept \textbf{87/128, 7/8 retrieval, and 32/32 4K/8K stress at 1.000$\times$}. On a pretrained 32-layer base, small-sample post-hoc looping cannot beat well-mixed full-layer single-pass LoRA.
+\end{itemize}
+
+\subsection{Stage 3.2 \& Stage 4.1 Boundary: Why Early Stopping Fails at 16K/24K}
+
+On 16K/24K \texttt{Probe B} (24 items), non-thinking \texttt{Base} scored only 3/24 (12/12 on textual rules R1/R3/R4/R5, 0/12 on arithmetic rule R2), \texttt{T2\_LongMix} 5/24, and \texttt{A\_LongMix} 12/24. Switching to thinking mode with the Stage~2 controller (\texttt{S3.2}) yielded 11/24 for both \texttt{Base\_TwinkleThink} and \texttt{RFT\_Think\_Twinkle} (with \texttt{RFT} achieving the highest rule adherence, 52/60, proving zero short-task overfitting). A forensic audit of stopping token indices ($\text{think\_tokens} \bmod 16$) overturned our initial hypothesis: 11 of 12 early-stopped errors were triggered by surface \texttt{ngram} rules at non-multiple-of-16 steps rather than by Layer-23 cosine stagnation.
+
+To separate ``the model genuinely failed'' from ``the early stopper killed a winning trace,'' Stage~4.1 executed bit-exact single-fork counterfactual audits across three suites (Table~\ref{tab:s41} and Figure~\ref{fig:stage4}(a)). Every suite recorded zero $\tau=1$ saturation chunks.
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{S4.1 bit-exact single-fork counterfactual ledgers (\texttt{ReplayCoverageDetector}).} SW/CR = \emph{Stop Wrong, Continue Right} (false stops); SR/CW = \emph{Stop Right, Continue Wrong}; BR = \emph{Both Right} (mean seconds saved per BR item). Policy wall-clock separates true strategy cost from dual-branch harness time.}
+\label{tab:s41}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+Suite & $q_{\text{dev}}$ & Cont. & Stop & Net & Trig. & SW/CR & SR/CW & BR (Saved) & Policy Wall (C$\to$S) & Saved \\
+\midrule
+\textbf{\texttt{RFT\_MBPP\_64}} & 0.747 & 40/64 & \textbf{38/64} & \textbf{$-$2} & 43/64 & \textbf{2} & 0 & \textbf{28} ($-$36.8\,s) & 53.30 $\to$ \textbf{31.39\,s} & \textbf{$-$41.1\%} \\
+\textbf{\texttt{Base\_ProbeB\_24}} & 0.956 & \textbf{16/24} & 12/24 & $-$4 & 21/24 & 6 & \textbf{2} & 8 ($-$25.0\,s) & 64.15 $\to$ 38.16\,s & $-$40.5\% \\
+\textbf{\texttt{RFT\_ProbeB\_24}} & 0.719 & \textbf{18/24} & 10/24 & $-$8 & 23/24 & 8 & 0 & 10 ($-$27.0\,s) & 62.17 $\to$ 31.07\,s & $-$50.0\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:s41} delivers two striking empirical conclusions:
+\begin{enumerate}
+\item \textbf{Unconstrained thinking shines on 16K/24K reasoning:} Left uninterrupted (\texttt{Continue}), \texttt{RFT\_Think} reaches \textbf{18/24 (75.0\%)} and \texttt{Base\_Think} reaches \textbf{16/24 (66.7\%)}—beating Stage~1 champion \texttt{A\_LongMix} (12/24) by $+$4 to $+$6 items!
+\item \textbf{Short-task halting priors break on long-context verification:} On short MBPP code, two-block replay stopping is genuinely useful (28 both-right items saving 36.8\,s each, only 2 false stops, $-$41.1\% latency). On 16K/24K Probe B, however, higher calibration ($q_{\text{dev}}=0.956$ vs.\ $0.719$) halves net loss ($-$8 $\to$ $-$4) and even rescues 2 items (\texttt{SR/CW=2}), yet still suffers 6--8 false stops because multi-step ledger reconciliation legitimately re-quotes and re-verifies earlier constraints. \textbf{Practical takeaway:} enable text-replay early stopping for short reasoning tasks, and disable or strictly gate it for long-context verification.
+\end{enumerate}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_stage4_audit.png}
+\caption{\textbf{Stage 4 (\texttt{Twinkle-Shut}) empirical summary.} \textbf{(a)} S4.1 bit-exact single-fork counterfactual ledgers: replay stopping is highly efficient on short MBPP code ($-$41\%, SW/CR=2) but net-negative on 16K/24K multi-step verification (SW/CR=6--8), where unconstrained thinking reaches 16--18/24. \textbf{(b)} On 24.7K homogeneous 920-line agent logs, S4.0 zero-training indexing drops to 28.6\% 1L recall (\#338), while S4.3's 2.72M 3-layer Lookahead Indexer trained on 32 disjoint 8K logs generalizes zero-shot to 38.7\% 1L (\#226, 84.4\% 8L-union) alongside S4.2's $+$0.64\% async side-stream overhead.}
+\label{fig:stage4}
+\end{figure}
+
+\subsection{Stage 4.0 / 4.2 / 4.3 Boundary: The ``Neon-Sign Illusion'' and Frozen-Base Indexing Ceilings}
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{S4.0 Hard Probe C \& S4.3 Lookahead Indexer results (MSA2-style 16-token blocks, 4$\times$ key compression, exp-free scoring).} High recall on prose probes is a formatting-contrast artifact; homogeneous 24.7K logs collapse zero-train recall to 28.6\% and falsify zero-train \texttt{Shut-Recent}.}
+\label{tab:s43}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Probe / Method & Context Regime & Dist.\ \% & Top-128 1L & Top-128 8L & Shut-2K 1L & Med.\ Rank \\
+\midrule
+S4.0 Old Probe B (24 items) & Prose + \texttt{[COMMIT]}/\texttt{[SPEC]} & 79.1\% & 100.0\% & 100.0\% & $+$0.0\% & \#10 \\
+S4.0 Subtle Prose (8 items) & Prose + lowercase facts & 81.1\% & 99.4\% & 100.0\% & $-$1.6\% & \#9 \\
+\midrule
+S4.0 Zero-train \texttt{idx\_mean} & 24.7K 920-line hom.\ logs & 86.3\% & 28.6\% & 39.6\% & $+$2.6\% & \#338 \\
+S4.3 Random Init (2.72M Q/K) & 24.7K 920-line hom.\ logs & 93.4\% & 28.0\% & 89.6\% & $+$1.7\% & \#368 \\
+\textbf{S4.3 Trained 3ep (8K$\to$24.7K)} & \textbf{24.7K 920-line hom.\ logs} & \textbf{97.7\%} & \textbf{38.7\%} & \textbf{84.4\%} & $+$0.4\% & \textbf{\#226} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:s43} and Figure~\ref{fig:stage4}(b) expose a major methodological pitfall in long-context sparse-attention evaluation:
+\begin{itemize}
+\item \textbf{Neon-sign formatting contrast:} On literary prose containing structured \texttt{[COMMIT]} tags (or even lowercase numerical facts), a zero-training compressed indexer retrieves needles with 99.4--100.0\% Top-128 recall (median rank \#9--\#10). Once all 920 lines share identical \texttt{[COMMIT]} syntax across 40 registers (24.7K homogeneous logs), single-layer recall plunges to \textbf{28.6\%} (38.9\% mid-think; median rank \#338 / \#182). Because 86.3\% of Top-128 slots are already occupied by distant distractor registers, masking recent 2K tokens (\texttt{Shut-Recent}) lifts recall by only $+$2.6\%--$+$2.8\%, \textbf{formally falsifying zero-training \texttt{Shut-Recent}}.
+\item \textbf{Decoupled async side-stream feasibility (S4.2):} Across six 16K/24K Probe B traces (256 decode steps each), \texttt{SideIndexerDetector} records mean \texttt{Jaccard}$=0.455$, \texttt{Recent Occupancy}$=0.232$, and \textbf{0 false rerank triggers}. Interleaved 16K decode timing (5 rounds $\times$ 96 steps) measures 43.42\,ms (main only) vs.\ 43.70\,ms (main + async \texttt{side\_stream})—an overhead of just \textbf{$+$0.28\,ms/token ($+$0.64\%)}.
+\item \textbf{Real zero-shot lift, yet clear frozen-base ceiling (S4.3):} Training our 2.72M L2-normalized 3-layer \texttt{Lookahead Indexer} for 3 epochs (164.9\,s) on 32 disjoint 8K logs lifts 24.7K zero-shot single-layer Top-128 recall from 28.0\% (zero-train 28.6\%) to \textbf{38.7\%} ($+$10.1\% over zero-train; Top-256: 41.4\%$\to$\textbf{56.6\%}), cuts median needle rank by 38.7\% (\#368.5$\to$\#225.8), and achieves 84.4\% 8-layer union recall. Yet it misses our pre-written $\ge 85\%$ single-layer gate: post-hoc linear index heads atop frozen 4B representations cannot substitute for end-to-end jointly pretrained sparse indexers.
+\end{itemize}
+
+% =============================================================================
+\section{Pre-Registered One-Shot Final Blind Evaluation (\texttt{final\_blind/})}
+% =============================================================================
+
+To eliminate in-sample selection bias from the 32-item Stage~2 slice, we locked three hypotheses and five frozen arms in \path{specs/final-blind/PROTOCOL.md} \emph{before} unsealing \path{slh/artifacts/final_blind/sealed.jsonl} (136 strictly unseen items: 64 GSM8K, 64 AST-deduplicated MBPP, 8 retrieval documents across four unseen books). All weights, prompt templates, and detector thresholds (including \texttt{calibration.json}'s frozen $q_{\text{dev}}=0.7469$) were run once without modification; Arm~5 executes our bit-exact single-fork harness across all 128 blind math + code items, yielding both unconstrained \texttt{RFT\_Think\_Raw} (\texttt{Continue}) and \texttt{S4.1 Replay-Stop} (\texttt{Stop}) simultaneously.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_final_blind.png}
+\caption{\textbf{One-shot pre-registered final blind evaluation on 136 strictly unseen items (\texttt{final\_blind/}, RTX 5090 Laptop BF16, greedy).} \textbf{(a)} On unseen items, \texttt{S4.1 Replay-Stop (RFT)} (104/128 at 29.85\,s, 2.13$\times$) and \texttt{RFT\_Think\_Raw} (105/128 at 46.37\,s, 1.37$\times$) strictly dominate \texttt{Base\_Think (2048)} (102/128 at 63.52\,s) in \emph{both} accuracy and wall-clock under a strictly 1-turn, tool-free protocol. \textbf{(b)} Bit-exact single-fork blind ledgers show 0/64 false stops on blind math (62$\to$62, $-$34.5\% time) and only 2/64 on blind code (43$\to$42, $-$36.8\% time), with 0 $\tau=1$ chunks.}
+\label{fig:blind}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{Complete one-shot blind results on 136 strictly unseen items (\texttt{final\_blind/}).} All six rows are strictly \emph{1-turn, tool-free}, 1.000$\times$ per-token speed, and 0 extra KV. Paired $p$ and 95\% bootstrap CIs compare each thinking arm against \texttt{Base\_Think (2048)} (and \texttt{A\_LongMix} against \texttt{Base\_NoThink}).}
+\label{tab:blind}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+Blind Arm & Math & Code & Total & 8K/16K & Wall (s) & Speedup & Loops & Waste & Nat.\ \texttt{</t>} & Paired vs.\ Base \\
+ & /64 & /64 & /128 & Strict & /item & vs.\ Base & /128 & \% & /128 & (net, $p$, 95\% CI) \\
+\midrule
+\texttt{Base\_NoThink} & 47 & 37 & 84 & 0/8 & 5.53 & 11.5$\times$ & 0 & 0.0\% & --- & reference \\
+\texttt{A\_LongMix} & 48 & 36 & 84 & \textbf{8/8} & \textbf{3.07} & \textbf{20.7$\times$} & 0 & 0.0\% & --- & $0$, $p=1.00$ $[-11,+11]$ \\
+\midrule
+\texttt{Base\_Think (2048)} & 59 & 43 & 102 & --- & 63.52 & 1.00$\times$ & 84 & 34.96\% & 66 & reference \\
+\textbf{\texttt{Twinkle-Think} (0-train)} & 59 & 41 & \textbf{100} & --- & \textbf{31.62} & \textbf{2.01$\times$} & \textbf{8} & \textbf{0.55\%} & 11 & $-2$, $p=0.791$ $[-9,+5]$ \\
+\textbf{\texttt{RFT\_Think\_Raw}} & \textbf{62} & \textbf{43} & \textbf{105} & --- & 46.37 & 1.37$\times$ & 57 & 26.44\% & \textbf{97} & $+3$, $p=0.581$ $[-4,+10]$ \\
+\textbf{\texttt{S4.1 Replay-Stop} (RFT)} & \textbf{62} & 42 & \textbf{104} & --- & \textbf{29.85} & \textbf{2.13$\times$} & --- & --- & --- & $+2$, $p=0.804$ $[-6,+10]$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{Exact blind S4.1 single-fork counterfactual ledgers (\texttt{RFT\_Think}, frozen $q_{\text{dev}}=0.7469$, 0 $\tau=1$ chunks).}}
+\label{tab:blind_fork}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Blind Subset & Cont. & Stop & Net & Trig. & SW/CR & SR/CW & BR (Mean Saved) & Policy Wall (C$\to$S) & Saved \\
+\midrule
+\textbf{Blind Math (64)} & 62/64 & \textbf{62/64} & \textbf{0} & 50/64 & \textbf{0} & 0 & \textbf{48} ($-$20.73\,s) & 47.20 $\to$ \textbf{30.90\,s} & \textbf{$-$34.5\%} \\
+\textbf{Blind Code (64)} & 43/64 & \textbf{42/64} & \textbf{$-$1} & 30/64 & \textbf{2} & \textbf{1} & \textbf{20} ($-$35.85\,s) & 45.55 $\to$ \textbf{28.81\,s} & \textbf{$-$36.8\%} \\
+\textbf{Blind All (128)} & \textbf{105/128} & \textbf{104/128} & \textbf{$-$1} & 80/128 & \textbf{2} & \textbf{1} & \textbf{68} ($-$25.18\,s) & 46.37 $\to$ \textbf{29.85\,s} & \textbf{$-$35.6\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\paragraph{Hypothesis-by-hypothesis blind verdict (Tables~\ref{tab:blind}--\ref{tab:blind_fork}, Figure~\ref{fig:blind}).}
+\begin{itemize}
+\item \textbf{H1 (\texttt{A\_LongMix} vs.\ \texttt{Base\_NoThink}) — Mixed / Honest Correction:} On four completely unseen 8K/16K Gutenberg books, \texttt{A\_LongMix} jumps from 0/8 to a perfect \textbf{8/8} strict retrieval score and cuts short-task response wall-clock by \textbf{1.80$\times$} (5.53\,s $\to$ 3.07\,s; 132.2$\to$75.3 tokens). However, its $+$7 short math+code edge on \texttt{eval\_frozen} (87 vs.\ 80) disappears on blind (\textbf{84 vs.\ 84}, $+$17/$-$17, $p=1.000$). This vindicates holding out a blind split: \texttt{A\_LongMix}'s durable out-of-sample advantage is strict long-context retrieval and concise formatting, not raw short-task accuracy.
+\item \textbf{H2 (Zero-training \texttt{Twinkle-Think}: $\ge$1.80$\times$ speedup and net $\ge -5$) — Clear Pass:} Strikingly, \texttt{Base\_Think (2048)} reproduces the \emph{exact} pathological loop rate of \texttt{eval\_frozen} on completely unseen questions (\textbf{84/128 = 65.6\%} loops, 34.96\% post-loop waste, 66/128 natural \texttt{</think>}), proving that severe greedy-thinking repetition is intrinsic to \texttt{Qwen3.5-4B} rather than a dataset quirk. Zero-training \texttt{Twinkle-Think} delivers a \textbf{2.01$\times$} speedup (63.52\,s $\to$ 31.62\,s, $-$50.2\%), cuts loops from 84 to 8 (waste 0.55\%), and lands within $-$2 items (100 vs.\ 102, math exact tie 59 vs.\ 59, $p=0.791$).
+\item \textbf{H3 (\texttt{RFT\_Think\_Raw} dominance \& \texttt{S4.1} blind counterfactual) — Decisive Pass:} \texttt{RFT\_Think\_Raw} reaches \textbf{105/128 at 46.37\,s} (beating \texttt{Base\_Think (2048)} by $+$3 items, including $+$3/$-$0 on blind math, while running 1.37$\times$ faster and reproducing 97/128 natural \texttt{</think>}). Even stronger, \textbf{\texttt{S4.1 Replay-Stop}} achieves \textbf{104/128 at 29.85\,s (2.13$\times$ faster, $-$53.0\% wall-clock)}, strictly dominating \texttt{Base\_Think (2048)} on \emph{both} blind accuracy (104 $>$ 102) and speed in a strictly 1-turn, tool-free setting—with \textbf{0/64 false stops on unseen math} (62$\to$62, 48 both-right items saving 20.73\,s each) and only 2/64 false stops on unseen code (43$\to$42, $+$1 saved by stopping, $-$36.8\% wall-clock).
+\end{itemize}
+
+% =============================================================================
+\section{Discussion, Open Baselines, and Limitations}
+% =============================================================================
+
+\paragraph{Four actionable principles for on-device hybrid linear-attention systems.}
+\begin{enumerate}
+\item \emph{Fix data mix and loop control before adding architectural loops:} On deep ($\ge 32$-layer) pretrained bases, well-mixed single-pass LoRA (\texttt{A\_LongMix}) and zero-layer-loop thinking control (\texttt{Twinkle-Think} / \texttt{RFT} + \texttt{S4.1}) yield far larger Pareto gains than post-hoc layer looping. Future depth-reuse studies should shift either to \emph{iso-parameter shallow-looped vs.\ deep-single-pass mid-training} (e.g., 16-layer 2$\times$ vs.\ 32-layer 1$\times$) or to \emph{verifiable RLVR on genuinely hard problems} where single-pass capacity is actually exhausted.
+\item \emph{Separate evaluation protocols cleanly on Pareto plots:} Tool-free 1-turn generation and 2-turn sandboxed execution occupy distinct capability envelopes; plotting them as separate branches (Figure~\ref{fig:pareto}) preserves apples-to-apples comparability while making system-level gains transparent.
+\item \emph{Condition halting priors on context regime:} Text-replay early stopping is a high-leverage prior for short math/code (saving 35--53\% wall-clock with 0--2 false stops on unseen blind items) but a destructive prior for 16K/24K multi-step ledger verification. Halting and attention reranking must remain strictly decoupled.
+\item \emph{Stress-test sparse indexers on homogeneous logs:} Any retrieval probe embedding structured keys inside literary prose risks measuring formatting contrast rather than semantic indexing.
+\end{enumerate}
+
+\paragraph{Open decoding-parameter baselines and remaining limitations.}
+With out-of-sample blind generalization now established in Section~7, Table~\ref{tab:baselines} catalogs four decoding-parameter controls reserved for follow-up work. Remaining limitations are: (i) a single 4B base (\texttt{Qwen3.5-4B}) on one consumer GPU (RTX 5090 Laptop); (ii) greedy decoding throughout (stochastic sampling loop rates and variance remain unmeasured, B4); (iii) multi-seed training variance was measured for Stage~1 dual-clock comparisons (3 seeds) but not for Stage~2 RFT; and (iv) five transparent post-hoc adjustments recorded in Appendix~\ref{app:posthoc}.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Open decoding-parameter controls reserved for follow-up work (not yet executed).}}
+\label{tab:baselines}
+{\footnotesize
+\begin{tabular}{p{0.8cm}p{5.5cm}p{6.6cm}}
+\toprule
+ID & Control Baseline & Scientific Question Answered \\
+\midrule
+B1 & \texttt{Base\_Think (2048)} + 16-gram no-repeat or \texttt{repetition\_penalty} $\in\{1.05, 1.10\}$ & How many loops does a single standard decoding flag eliminate, and at what accuracy/latency trade-off? \\
+B2 & Fixed \texttt{think\_budget} sweep $\in\{256, 512, 768\}$ with soft landing & After a fixed-budget sweep, what marginal Pareto gain remains for adaptive stall detection? \\
+B3 & Equal-wall-clock sampling: 6-sample \texttt{NoThink} majority vote ($\approx$25\,s) vs.\ 2-sample thinking & At equal wall-clock, does parallel non-thinking voting rival single-trace thinking control? \\
+B4 & \texttt{Twinkle-Think} under stochastic sampling ($T=0.6$, $\text{top-}p=0.95$) & Do loop rates and the 2.40$\times$ speedup survive outside greedy decoding? \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+% =============================================================================
+\section{Conclusion}
+% =============================================================================
+
+Across four controlled stages and a pre-registered 136-item one-shot blind audit on a frozen 32-layer hybrid linear-attention model (\texttt{Qwen3.5-4B}), we find that \emph{where} inference compute is spent matters far more than adding exotic vertical wrappers. Post-hoc dense looping and chunk-level dual-clock slow waves—even engineered down to 1.034$\times$ decode latency and 0 extra KV—fail to beat well-mixed full-layer single-pass LoRA (\texttt{A\_LongMix}, which generalizes to a perfect 8/8 on unseen 8K/16K strict retrieval). Conversely, zero-layer-loop decoding control attacks the real wall-clock bottleneck (an invariant 65.6\% greedy thinking loop rate and 35\% post-loop token waste across both development and blind splits): zero-training \textbf{Twinkle-Think} cuts end-to-end latency by 2.01--2.40$\times$ with 0 extra layers and 0 extra KV, 77-trace \texttt{RFT\_Think\_Raw} strictly dominates the fixed-budget baseline (105/128 vs.\ 102/128 on blind at 1.37$\times$), and calibrated \textbf{S4.1 Replay-Stop} achieves \textbf{104/128 at 29.85\,s (2.13$\times$ faster)} on unseen blind items—strictly dominating \texttt{Base\_Think (2048)} in both accuracy and latency under a strictly 1-turn, tool-free protocol. Finally, our bit-exact counterfactual cache audits and homogeneous 24.7K log probes establish clear negative boundaries: short-task early stopping harms 16K/24K multi-step verification, prose retrieval probes conceal a neon-sign contrast illusion, and frozen-base post-hoc lookahead heads deliver real zero-shot gains ($+$10.1\% 1L) without matching natively pretrained sparse indexers.
+
+\begin{thebibliography}{14}
+
+\bibitem{slh}
+Y.~Wang.
+\emph{Sparse-Loop Hybrid: Local-Layer Looping from a 4B Training Study to a Frozen-Weight 2$\times$/3$\times$ Qwen4-35B-A3B Runtime}.
+Technical report, December 2026.
+
+\bibitem{qwen35}
+Qwen Team.
+\emph{Qwen3.5-4B Model Card}.
+Hugging Face, 2026.
+
+\bibitem{gdn}
+S.~Yang, J.~Kautz, and A.~Hatamizadeh.
+\emph{Gated Delta Networks: Improving Mamba2 with Delta Rule}.
+arXiv:2412.06464, 2024. \url{https://arxiv.org/abs/2412.06464}
+
+\bibitem{ut}
+M.~Dehghani, S.~Gouws, O.~Vinyals, J.~Uszkoreit, and {\L}.~Kaiser.
+\emph{Universal Transformers}.
+ICLR 2019. \url{https://arxiv.org/abs/1807.03819}
+
+\bibitem{mod}
+D.~Raposo, S.~Ritter, B.~Richards, T.~Lillicrap, P.~C.~Humphreys, and A.~Santoro.
+\emph{Mixture-of-Depths: Dynamically Allocating Compute in Transformer-Based Language Models}.
+arXiv:2404.02258, 2024. \url{https://arxiv.org/abs/2404.02258}
+
+\bibitem{huginn}
+J.~Geiping et~al.
+\emph{Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach}.
+arXiv:2502.05171, 2025. \url{https://arxiv.org/abs/2502.05171}
+
+\bibitem{dory}
+NVIDIA.
+\emph{Dory1.0-4B: Mixed Recurrent Depth with Variable-Depth Inference}.
+arXiv:2611.03998, 2026. \url{https://arxiv.org/abs/2611.03998}
+
+\bibitem{gsm8k}
+K.~Cobbe et~al.
+\emph{Training Verifiers to Solve Math Word Problems (GSM8K)}.
+arXiv:2110.14168, 2021. \url{https://github.com/openai/grade-school-math}
+
+\bibitem{mbpp}
+J.~Austin et~al.
+\emph{Program Synthesis with Large Language Models (MBPP)}.
+arXiv:2108.07732, 2021. \url{https://arxiv.org/abs/2108.07732}
+
+\bibitem{dot}
+J.~Pfau, W.~Merrill, and S.~R.~Bowman.
+\emph{Let's Think Dot by Dot: Hidden Computation in Transformer Language Models}.
+arXiv:2404.15758, 2024. \url{https://arxiv.org/abs/2404.15758}
+
+\bibitem{coconut}
+S.~Hao, S.~Sukhbaatar, D.~Su, X.~Li, Z.~Hu, J.~Weston, and Y.~Tian.
+\emph{Training Large Language Models to Reason in a Continuous Latent Space}.
+arXiv:2412.06769, 2024. \url{https://arxiv.org/abs/2412.06769}
+
+\bibitem{sinks}
+G.~Xiao, Y.~Tian, B.~Chen, S.~Han, and M.~Lewis.
+\emph{Efficient Streaming Language Models with Attention Sinks}.
+ICLR 2024. \url{https://arxiv.org/abs/2309.17453}
+
+\bibitem{s1}
+N.~Muennighoff, Z.~Yang, W.~Shi, X.~L.~Li, L.~Fei-Fei, H.~Hajishirzi, L.~Zettlemoyer, P.~Liang, E.~Cand\`es, and T.~Hashimoto.
+\emph{s1: Simple Test-Time Scaling}.
+arXiv:2501.19393, 2025. \url{https://arxiv.org/abs/2501.19393}
+
+\end{thebibliography}
+
+\appendix
+
+\section{Transparent Log of Post-Hoc Protocol Adjustments and Corrections}
+\label{app:posthoc}
+
+To prevent silent methodology drift, we log every post-hoc adjustment made during Stages~1--4:
+\begin{enumerate}
+\item \textbf{Dual retrieval metrics (Stage~1):} Both strict \texttt{KEY: CODE} matching and an ordered diagnostic are reported because the initial comparison returned all 24 six-digit values in order yet scored 0/8 under strict line formatting.
+\item \textbf{4K/8K budget expansion (Stage~1):} The initial \texttt{budget=96} run was confounded by answer truncation and repeated cleanly at \texttt{budget=256}.
+\item \textbf{Cached-decode tolerance (Stage~1):} The logit tolerance on real BF16 weights was set to $2\times$ the untouched base model's own chunked-prefill deviation (\texttt{rel\_rms}$=0.0148$--$0.0152$, \texttt{rmsnorm\_warnings}$=0$).
+\item \textbf{S3.2 trigger attribution erratum (Stage~3):} Our first S3.2 note attributed 12/13 early-stopped errors on 16K/24K Probe B to \texttt{cos\_thresh=0.985}. Auditing exact stopping indices ($\text{think\_tokens} \bmod 16$) proved that 11/12 occurred at non-multiple-of-16 positions (hence triggered by surface \texttt{ngram} rules, e.g., token~346 on \texttt{cliff\_multi\_constraint\_16384\_01}) and only 1/12 fell on a cosine checkpoint. We discarded an earlier partial \texttt{s4\_1\_adaptive} sweep and rebuilt \texttt{s4\_1\_replay\_audit} from scratch with strict three-key cache validation (\texttt{adapter}, \texttt{det\_cfg}, \texttt{cal\_sha}).
+\item \textbf{S4.3 stability fixes (Stage~4):} Adding \texttt{bounded\_sdpa} cut peak training VRAM from 36.56\,GiB OOM to 12.04\,GiB, and L2-normalizing Q/K projections with clamped learnable logit scale at $\text{lr}=5\times 10^{-4}$ resolved logit divergence observed in unnormalized dot-product runs.
+\end{enumerate}
+
+\section{Artifact Provenance and Metric Reconciliation}
+\label{app:prov}
+
+\begin{itemize}
+\item \textbf{Figures~\ref{fig:pareto}--\ref{fig:blind}:} Generated deterministically by \path{report/latex/make_figs.py} directly from frozen JSON summaries: \path{s2_1b_full128/summary.json}, \path{s2_2_rft/eval_128/summary.json}, \path{s3_1_sandbox/summary.json}, \path{s4_1_replay_audit/summary.json}, \path{s4_2_side_detector/summary.json}, \path{s4_3_lookahead_indexer/summary.json}, and \path{final_blind/eval_stage1_4/summary.json}.
+\item \textbf{Loop-waste reconciliation:} On \texttt{Base\_Think (2048)}, post-loop token waste is \textbf{35.37\%} across \texttt{eval\_frozen} (128 items, Table~\ref{tab:main}), \textbf{39.4\%} on the 32-item S2.1a stratified slice (Table~\ref{tab:ablation}), and \textbf{34.96\%} across the unseen \texttt{final\_blind/} split (128 items, Table~\ref{tab:blind}); all three use the identical post-hoc 16-gram evaluator (\path{detect_repeat_loop}).
+\item \textbf{Regression verification:} All seven test suites—\path{test_slh_smoke.py} (CUDA), \path{test_replay_detector.py} (CUDA bit-exact cache fork), \path{test_candidates.py}, \path{test_ticks.py}, \path{test_twinkle_4b.py}, \path{test_twinkle_shift.py}, and \path{test_stage4_shut.py}—pass cleanly.
+\item \textbf{Open-source Stage~1 release:} Adapters, merged weights, and an interactive static Explorer Space are archived under \path{hf_release/}.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,30 @@
+{
+  "Base_TwinkleThink_2Turn": {
+    "n_items": 64,
+    "t1_pass": 38,
+    "final_pass": 41,
+    "net_gain": 3,
+    "t2_triggered": 23,
+    "fixed": 3,
+    "regressed": 0,
+    "mean_t1_seconds": 24.75,
+    "mean_total_seconds": 30.8,
+    "mean_total_think": 642.7,
+    "peak_gib": 8.051,
+    "gate_pass_ge_48_and_lt_62s": false
+  },
+  "RFT_Think_2Turn": {
+    "n_items": 64,
+    "t1_pass": 35,
+    "final_pass": 40,
+    "net_gain": 5,
+    "t2_triggered": 28,
+    "fixed": 5,
+    "regressed": 0,
+    "mean_t1_seconds": 24.86,
+    "mean_total_seconds": 31.96,
+    "mean_total_think": 652.9,
+    "peak_gib": 8.06,
+    "gate_pass_ge_48_and_lt_62s": false
+  }
+}

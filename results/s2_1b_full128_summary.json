@@ -1,0 +1,65 @@
+{
+  "arms": {
+    "Base_ThinkHigh": {
+      "math": 63,
+      "code": 40,
+      "total": 103,
+      "mean_think": 1488.3,
+      "median_think": 1942.0,
+      "mean_total_tok": 1572.8,
+      "mean_seconds": 62.13,
+      "median_seconds": 79.57,
+      "total_wall_minutes": 132.54,
+      "loops": 84,
+      "wasted_after_loop_pct": 35.37,
+      "early_landed": 0,
+      "forced_landing": 63,
+      "peak_gib": 8.075
+    },
+    "Twinkle_LandOnly": {
+      "math": 62,
+      "code": 38,
+      "total": 100,
+      "mean_think": 551.5,
+      "median_think": 485.0,
+      "mean_total_tok": 635.5,
+      "mean_seconds": 25.94,
+      "median_seconds": 22.41,
+      "total_wall_minutes": 55.34,
+      "loops": 1,
+      "wasted_after_loop_pct": 0.0,
+      "early_landed": 117,
+      "forced_landing": 118,
+      "peak_gib": 8.051
+    }
+  },
+  "paired": {
+    "Twinkle_LandOnly_vs_Base_ThinkHigh": {
+      "all": {
+        "base_only": 5,
+        "cand_only": 2,
+        "net": -3,
+        "p": 0.45312,
+        "boot95_ci": [
+          -8.0,
+          2.0
+        ]
+      },
+      "math": {
+        "base_only": 1,
+        "cand_only": 0,
+        "net": -1,
+        "p": 1.0
+      },
+      "code": {
+        "base_only": 4,
+        "cand_only": 2,
+        "net": -2,
+        "p": 0.6875
+      },
+      "think_reduction_pct": 62.94,
+      "wall_reduction_pct": 58.25,
+      "speedup_x": 2.4
+    }
+  }
+}

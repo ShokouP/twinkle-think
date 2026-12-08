@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this report or controllers, please cite it as below."
+title: "Where Does Inference Compute Actually Pay Off? Zero-Layer-Loop Thinking Control, Counterfactual Early-Stopping Boundaries, and Post-Hoc Looping Limits on a Frozen 4B Hybrid Linear-Attention Base"
+type: techreport
+authors:
+  - family-names: Wang
+    given-names: Yian
+    affiliation: Independent Research
+year: 2026
+month: 12
+url: "https://github.com/ShokouP/twinkle-think"
+license: Apache-2.0

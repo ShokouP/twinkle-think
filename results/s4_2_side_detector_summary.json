@@ -1,0 +1,101 @@
+{
+  "cfg": {
+    "jaccard_thresh": 0.85,
+    "recent_occ_thresh": 0.55,
+    "consec_chunks": 2,
+    "sink_blocks": 4,
+    "local_window_blocks": 4,
+    "recent_region_blocks": 128,
+    "chunk_size": 16,
+    "use_cuda_side_stream": true
+  },
+  "long_probe_b_6": {
+    "mean_jaccard": 0.4548,
+    "mean_recent_occ": 0.2316,
+    "total_rerank_triggers": 0,
+    "items": [
+      {
+        "chunks": 14,
+        "rerank_triggers": 0,
+        "mean_jaccard": 0.6166,
+        "max_jaccard": 0.8065,
+        "mean_recent_occ": 0.2054,
+        "max_recent_occ": 0.3214,
+        "id": "cliff/state_ledger/16384/00",
+        "length": 16384
+      },
+      {
+        "chunks": 14,
+        "rerank_triggers": 0,
+        "mean_jaccard": 0.541,
+        "max_jaccard": 0.7231,
+        "mean_recent_occ": 0.2181,
+        "max_recent_occ": 0.3036,
+        "id": "cliff/state_ledger/16384/04",
+        "length": 16384
+      },
+      {
+        "chunks": 14,
+        "rerank_triggers": 0,
+        "mean_jaccard": 0.48,
+        "max_jaccard": 0.6,
+        "mean_recent_occ": 0.1849,
+        "max_recent_occ": 0.2857,
+        "id": "cliff/state_ledger/24576/08",
+        "length": 24576
+      },
+      {
+        "chunks": 14,
+        "rerank_triggers": 0,
+        "mean_jaccard": 0.37,
+        "max_jaccard": 0.5775,
+        "mean_recent_occ": 0.2978,
+        "max_recent_occ": 0.5614,
+        "id": "cliff/multi_constraint/16384/00",
+        "length": 16384
+      },
+      {
+        "chunks": 14,
+        "rerank_triggers": 0,
+        "mean_jaccard": 0.3735,
+        "max_jaccard": 0.7121,
+        "mean_recent_occ": 0.3006,
+        "max_recent_occ": 0.4138,
+        "id": "cliff/multi_constraint/16384/04",
+        "length": 16384
+      },
+      {
+        "chunks": 14,
+        "rerank_triggers": 0,
+        "mean_jaccard": 0.3476,
+        "max_jaccard": 0.6232,
+        "mean_recent_occ": 0.1826,
+        "max_recent_occ": 0.2586,
+        "id": "cliff/multi_constraint/24576/08",
+        "length": 24576
+      }
+    ]
+  },
+  "latency_16k": {
+    "rounds": 5,
+    "steps": 96,
+    "main_only_ms": [
+      43.072,
+      43.424,
+      43.179,
+      43.435,
+      43.547
+    ],
+    "side_stream_ms": [
+      43.704,
+      43.669,
+      43.526,
+      44.479,
+      43.985
+    ],
+    "median_main_ms": 43.424,
+    "median_side_ms": 43.704,
+    "overhead_ms": 0.28,
+    "overhead_pct": 0.64
+  }
+}

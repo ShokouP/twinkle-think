@@ -1,0 +1,28 @@
+{
+  "RFT_Think_Raw": {
+    "math": 63,
+    "code": 40,
+    "total": 103,
+    "n_items": 128,
+    "mean_think": 1107.7,
+    "median_think": 943.5,
+    "mean_seconds": 50.41,
+    "loops": 63,
+    "wasted_after_loop_pct": 28.23,
+    "natural_close_think": 97,
+    "peak_gib": 8.079
+  },
+  "RFT_Think_Twinkle": {
+    "math": 63,
+    "code": 35,
+    "total": 98,
+    "n_items": 128,
+    "mean_think": 510.2,
+    "median_think": 421.0,
+    "mean_seconds": 24.49,
+    "loops": 4,
+    "wasted_after_loop_pct": 0.4,
+    "natural_close_think": 26,
+    "peak_gib": 8.06
+  }
+}
